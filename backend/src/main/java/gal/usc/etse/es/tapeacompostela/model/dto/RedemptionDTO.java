@@ -10,6 +10,7 @@ public record RedemptionDTO(
         Long id,
         @NotNull Long rewardId,
         String reward,
+        Integer pointsCost,
         Long businessId,
         // El username de quien la canjeó
         String user,

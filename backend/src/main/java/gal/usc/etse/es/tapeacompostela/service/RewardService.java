@@ -138,6 +138,25 @@ public class RewardService {
         return new RedemptionQrDTO(qrService.create(id), qrService.nextChange());
     }
 
+    // Devolver un canje pendiente: el usuario recupera todos los puntos. La fila no se borra: conserva la
+    // Idempotency-Key (un POST repetido tarde no cobra otra vez) y el historial
+    @Transactional
+    @PreAuthorize("hasRole('USER')")
+    public void cancelRedemption(Long id, String username) {
+        Redemption redemption = redemptions.findById(id).orElseThrow(() -> new NotFoundException("Redemption", id));
+        if (!redemption.getUser().getUsername().equals(username)) {
+            throw new AccessDeniedException("Redemption " + id + " is not yours");
+        }
+        // Solo un canje pendiente: uno usado o caducado ya no devuelve nada
+        if (redemption.getStatus() != Status.PENDING) {
+            throw new ConflictException("Redemption " + redemption.getCode() + " is " + redemption.getStatus());
+        }
+        redemption.setStatus(Status.CANCELLED);
+        // Las dos entidades se cargaron en esta transacción: los cambios se guardan en el commit, sin save
+        User user = redemption.getUser();
+        user.setPoints(user.getPoints() + redemption.getReward().getPointsCost());
+    }
+
     // El propietario del negocio marca el código como usado cuando el cliente lo enseña: [{"op": "replace", "path": "/status", "value": "USED"}].
     // Solo puede cambiar el estado, solo desde PENDING y solo a USED. qr es el QR que el negocio acaba de escanear
     // del teléfono del cliente: sin uno válido y reciente, el canje no se marca como usado
@@ -183,6 +202,7 @@ public class RewardService {
                 redemption.getId(),
                 redemption.getReward().getId(),
                 redemption.getReward().getTitle(),
+                redemption.getReward().getPointsCost(),
                 redemption.getReward().getBusiness().getId(),
                 redemption.getUser().getUsername(),
                 redemption.getCode(),

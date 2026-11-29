@@ -48,6 +48,6 @@ public class Redemption {
     private String idempotencyKey;
 
     public enum Status {
-        PENDING, USED, EXPIRED
+        PENDING, USED, EXPIRED, CANCELLED
     }
 }

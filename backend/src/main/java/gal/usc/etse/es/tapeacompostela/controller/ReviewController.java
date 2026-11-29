@@ -2,6 +2,7 @@ package gal.usc.etse.es.tapeacompostela.controller;
 
 import gal.usc.etse.es.tapeacompostela.model.dto.ReviewCursorPageDTO;
 import gal.usc.etse.es.tapeacompostela.model.dto.ReviewDTO;
+import gal.usc.etse.es.tapeacompostela.ratelimit.RateLimited;
 import gal.usc.etse.es.tapeacompostela.service.ReviewService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
+import java.time.temporal.ChronoUnit;
 
 // Las reseñas son una colección propia: /reviews, y cada una /reviews/{id}. El negocio es un filtro de la
 // colección (?business=3) y un campo del cuerpo al crear una, no forma parte del path
@@ -41,6 +43,7 @@ public class ReviewController {
     // El negocio va en el cuerpo: {"businessId": 3, "rating": 4, "comment": "..."}
     @Operation(summary = "Review a business (once per user). Gives 10 points")
     @PostMapping
+    @RateLimited(capacity = 3, unit = ChronoUnit.HOURS)
     public ResponseEntity<ReviewDTO> createReview(@RequestBody @Valid ReviewDTO review, Authentication authentication) {
         ReviewDTO created = reviewService.createReview(review, authentication.getName());
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()

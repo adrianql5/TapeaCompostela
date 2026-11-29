@@ -74,6 +74,7 @@ const TRANSLATIONS = [
   [/^The QR is not valid or has expired/, 'El QR no es válido o ha caducado. Pide al cliente que abra otra vez su código'],
   [/^Redemption .* is USED/, 'Este canje ya se usó'],
   [/^Redemption .* is EXPIRED/, 'Este canje ha caducado: pasaron 30 días'],
+  [/^Redemption .* is CANCELLED/, 'Este canje ya no vale: el cliente lo devolvió'],
   [/^Tag .* not found/, 'Una de las etiquetas ya no existe. Recarga la página'],
   [/^You cannot give points to yourself/, 'No puedes darte puntos a ti mismo: escanea el QR del cliente'],
 ];

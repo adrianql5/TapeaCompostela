@@ -1,5 +1,6 @@
 package gal.usc.etse.es.tapeacompostela.service;
 
+import gal.usc.etse.es.tapeacompostela.event.PointsEventListener;
 import gal.usc.etse.es.tapeacompostela.event.ReviewCreatedEvent;
 import gal.usc.etse.es.tapeacompostela.exception.ConflictException;
 import gal.usc.etse.es.tapeacompostela.exception.NotFoundException;
@@ -7,6 +8,7 @@ import gal.usc.etse.es.tapeacompostela.model.dto.ReviewCursorPageDTO;
 import gal.usc.etse.es.tapeacompostela.model.dto.ReviewDTO;
 import gal.usc.etse.es.tapeacompostela.model.entity.Business;
 import gal.usc.etse.es.tapeacompostela.model.entity.Review;
+import gal.usc.etse.es.tapeacompostela.model.entity.User;
 import gal.usc.etse.es.tapeacompostela.repository.BusinessRepository;
 import gal.usc.etse.es.tapeacompostela.repository.ReviewRepository;
 import gal.usc.etse.es.tapeacompostela.repository.UserRepository;
@@ -74,7 +76,9 @@ public class ReviewService {
         return toDTO(saved);
     }
 
-    // Solo su autor o un admin. Si @PostAuthorize dice que no, el borrado y la nueva media se deshacen
+    // Solo su autor o un admin. Si @PostAuthorize dice que no, el borrado, la nueva media y los puntos se deshacen.
+    // Se quitan los puntos que dio la reseña, a su autor (también si la borra un admin). Pueden quedar en negativo:
+    // borrar nunca se bloquea, y así reseñar, borrar y reseñar otra vez no da nada
     @Transactional
     @PostAuthorize("returnObject.user() == authentication.name or hasRole('ADMIN')")
     public ReviewDTO deleteReview(Long id) {
@@ -84,6 +88,8 @@ public class ReviewService {
         business.getReviews().remove(review);
         reviews.flush();
         updateRating(business);
+        User author = review.getUser();
+        author.setPoints(author.getPoints() - PointsEventListener.POINTS_PER_REVIEW);
         return toDTO(review);
     }
 

@@ -212,7 +212,7 @@ export function openBusiness({ onClose, onNeedLogin, onRedeem, onChanged }) {
     const confirm = openSheet({ label: 'Borrar reseña', scrim: true });
     confirm.body.innerHTML = `
       <h2>¿Borrar tu reseña?</h2>
-      <p class="muted" style="margin: 6px 0 16px">Desaparece de ${esc(props.business.name)} y no se puede recuperar.</p>
+      <p class="muted" style="margin: 6px 0 16px">Desaparece de ${esc(props.business.name)} y no se puede recuperar. Pierdes los 10 puntos que te dio.</p>
       <div class="alert error" hidden></div>
       <button class="btn btn-primary btn-block">Borrar reseña</button>
       <button class="btn btn-ghost btn-block" style="margin-top: 8px">Cancelar</button>`;
@@ -226,7 +226,7 @@ export function openBusiness({ onClose, onNeedLogin, onRedeem, onChanged }) {
       alert.hidden = true;
       try {
         await request(`/reviews/${id}`, { method: 'DELETE' });
-        toast('Reseña borrada', 'ok');
+        toast('Reseña borrada. -10 puntos', 'ok');
         confirm.close();
         load();
         onChanged();

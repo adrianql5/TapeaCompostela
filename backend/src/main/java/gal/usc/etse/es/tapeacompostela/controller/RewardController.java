@@ -4,17 +4,20 @@ import com.github.fge.jsonpatch.JsonPatchException;
 import gal.usc.etse.es.tapeacompostela.model.dto.RedemptionDTO;
 import gal.usc.etse.es.tapeacompostela.model.dto.RedemptionQrDTO;
 import gal.usc.etse.es.tapeacompostela.model.dto.RewardDTO;
+import gal.usc.etse.es.tapeacompostela.ratelimit.RateLimited;
 import gal.usc.etse.es.tapeacompostela.service.RewardService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 
@@ -57,6 +60,7 @@ public class RewardController {
     // nuevo y el mismo cuando repite uno. Repetir el POST con la misma clave devuelve el mismo canje
     @Operation(summary = "Spend points on a reward: gives a code to show at the business")
     @PostMapping("/redemptions")
+    @RateLimited(capacity = 5, unit = ChronoUnit.HOURS)
     public ResponseEntity<RedemptionDTO> redeem(@RequestBody @Valid RedemptionDTO redemption, Authentication authentication,
                                                 @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
         RedemptionDTO created = rewardService.redeem(redemption.rewardId(), authentication.getName(), idempotencyKey);
@@ -85,6 +89,13 @@ public class RewardController {
     @GetMapping("/redemptions/{id}/qr")
     public RedemptionQrDTO getQr(@PathVariable Long id, Authentication authentication) {
         return rewardService.getQr(id, authentication.getName());
+    }
+
+    @Operation(summary = "Give back a pending redemption: its points are refunded (who redeemed it)")
+    @DeleteMapping("/redemptions/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancelRedemption(@PathVariable Long id, Authentication authentication) {
+        rewardService.cancelRedemption(id, authentication.getName());
     }
 
     // La cabecera Redemption-QR: el QR que el negocio acaba de escanear del teléfono del cliente

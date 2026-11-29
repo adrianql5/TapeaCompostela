@@ -310,7 +310,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .status { font-size: 13px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--paper); white-space: nowrap; }
 .status.PENDING { color: var(--wine); }
 .status.USED { color: var(--ok); }
-.status.EXPIRED { color: var(--granite); }
+.status.EXPIRED, .status.CANCELLED { color: var(--granite); }
 
 .qr-screen { display: flex; flex-direction: column; align-items: center; text-align: center; }
 .qr-card { margin: 12px 0 18px; padding: 20px; border-radius: 28px; background: #fff; box-shadow: 0 10px 40px rgba(28, 31, 36, 0.14); }

@@ -9,9 +9,12 @@ import gal.usc.etse.es.tapeacompostela.model.entity.Tag;
 import gal.usc.etse.es.tapeacompostela.model.entity.User;
 import gal.usc.etse.es.tapeacompostela.repository.BusinessRepository;
 import gal.usc.etse.es.tapeacompostela.repository.TagRepository;
+import gal.usc.etse.es.tapeacompostela.model.entity.Visit;
 import gal.usc.etse.es.tapeacompostela.repository.UserRepository;
+import gal.usc.etse.es.tapeacompostela.repository.VisitRepository;
 import com.github.fge.jsonpatch.JsonPatchException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.data.domain.Example;
 import org.springframework.data.domain.ExampleMatcher;
 import org.springframework.data.domain.Page;
@@ -25,6 +28,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.ErrorResponseException;
 
+import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +45,7 @@ public class BusinessService {
     private final TagRepository tags;
     private final PatchUtils patchUtils;
     private final UserRepository users;
+    private final VisitRepository visits;
     private final QrService qrService;
 
     // Los campos que un PATCH puede cambiar
@@ -75,10 +80,13 @@ public class BusinessService {
     }
 
     // Solo propietarios y admins pueden crear negocios. El propietario es el usuario que hace la request, nunca el del JSON
+    // @CacheEvict: findTags puede crear tags, y la caché de GET /tags no los tendría
     @Transactional
+    @CacheEvict(cacheNames = "tags", allEntries = true)
     @PreAuthorize("hasRole('OWNER') or hasRole('ADMIN')")
     public BusinessDTO createBusiness(BusinessDTO business, String username) {
         Business entity = new Business();
+        checkNoDuplicate(business, -1L);
         copy(business, entity);
         entity.setOwner(users.findByUsername(username).orElseThrow(() -> new NotFoundException("User", username)));
         return toDTO(businesses.save(entity));
@@ -89,9 +97,11 @@ public class BusinessService {
     // @PostAuthorize comprueba el resultado: el negocio debe ser del usuario logueado (o ser admin)
     // Si no, 403, y la transacción deshace el cambio
     @Transactional
+    @CacheEvict(cacheNames = "tags", allEntries = true)
     @PostAuthorize("returnObject.owner() == authentication.name or hasRole('ADMIN')")
     public BusinessDTO replaceBusiness(Long id, BusinessDTO business) {
         Business entity = businesses.findById(id).orElseThrow(() -> new NotFoundException("Business", id));
+        checkNoDuplicate(business, id);
         copy(business, entity);
         // No guardo, la entidad fue cargada en esta transacción, así que Hibernate guarda los cambios en el commit
         return toDTO(entity);
@@ -101,11 +111,13 @@ public class BusinessService {
     // PATCH solo cambia lo que dicen las operaciones. El negocio se convierte a su DTO, se le aplica el patch
     // y el resultado se copia de vuelta a la entidad
     @Transactional
+    @CacheEvict(cacheNames = "tags", allEntries = true)
     @PostAuthorize("returnObject.owner() == authentication.name or hasRole('ADMIN')")
     public BusinessDTO updateBusiness(Long id, List<Map<String, Object>> updates) throws JsonPatchException {
         Business entity = businesses.findById(id).orElseThrow(() -> new NotFoundException("Business", id));
         BusinessDTO patched = patchUtils.applyPatch(toDTO(entity), updates, EDITABLE);
 
+        checkNoDuplicate(patched, id);
         copy(patched, entity);
 
         // saveAndFlush envía el UPDATE ahora, así que si el resultado es inválido, el error ocurre aquí
@@ -125,7 +137,7 @@ public class BusinessService {
 
 
     // Una visita: el dueño escanea el QR personal del cliente y el cliente gana los puntos por visita del local.
-    // No hay límite de visitas. Todo en una transacción: si algo falla, no se suma nada
+    // Un cliente solo recibe puntos de un mismo local una vez por hora. Todo en una transacción: si algo falla, no se suma nada
     @Transactional
     public VisitDTO addVisit(Long id, String qr, String username) {
         Business business = businesses.findById(id).orElseThrow(() -> new NotFoundException("Business", id));
@@ -138,14 +150,34 @@ public class BusinessService {
             throw new ErrorResponseException(HttpStatus.BAD_REQUEST,
                     ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "The QR is not valid or has expired"), null);
         }
-        User customer = users.findById(customerId).orElseThrow(() -> new NotFoundException("User", customerId));
+        // La fila del cliente queda bloqueada hasta el commit: dos escaneos a la vez se ponen en cola, y el segundo
+        // ya ve la visita del primero en la comprobación de abajo
+        User customer = users.findByIdForUpdate(customerId).orElseThrow(() -> new NotFoundException("User", customerId));
         // El dueño también es USER y tiene su QR: no puede darse puntos a sí mismo
         if (customer.getUsername().equals(username)) {
             throw new ConflictException("You cannot give points to yourself");
         }
+        if (visits.existsByUserIdAndBusinessIdAndCreatedAtAfter(customerId, id, LocalDateTime.now().minusHours(1))) {
+            throw new ConflictException("Customer " + customer.getUsername() + " already got visit points here in the last hour");
+        }
+        visits.save(Visit.builder().user(customer).business(business).build());
         // La entidad se cargó en esta transacción: el cambio se guarda en el commit, sin save
         customer.setPoints(customer.getPoints() + business.getVisitPoints());
         return new VisitDTO(customer.getUsername(), business.getId(), business.getName(), business.getVisitPoints());
+    }
+
+    // Dos negocios con el mismo nombre (sin mayúsculas ni espacios sobrantes) a menos de unos 50 m son el mismo local.
+    // Rectángulo en vez de distancia: 0,00045° de latitud son 50 m y 0,0006° de longitud también, en Santiago
+    private void checkNoDuplicate(BusinessDTO business, Long ownId) {
+        String name = business.name() == null ? "" : business.name().trim();
+        if (business.latitude() == null || business.longitude() == null || name.isEmpty()) {
+            return;   // los datos obligatorios los valida @Valid / Hibernate
+        }
+        if (businesses.existsNearWithName(name, ownId,
+                business.latitude() - 0.00045, business.latitude() + 0.00045,
+                business.longitude() - 0.0006, business.longitude() + 0.0006)) {
+            throw new ConflictException("There is already a business called " + name + " at that location");
+        }
     }
 
     // Solo los campos que el cliente puede cambiar. id, averageRating, ratingCount, owner y createdAt no.
@@ -164,12 +196,27 @@ public class BusinessService {
         entity.setTags(findTags(business.tags()));
     }
 
-    // El DTO tiene los nombres de las etiquetas, la entidad necesita las filas de Tag. Un tag desconocido es un 404
+    // El DTO tiene los nombres de las etiquetas, la entidad necesita las filas de Tag. Un tag desconocido se crea
+    // (el propietario puede inventar los suyos). Sin espacios sobrantes, sin los vacíos y sin distinguir mayúsculas:
+    // "Tapas" y "tapas" son el mismo tag
     private Set<Tag> findTags(Set<String> names) {
         Set<Tag> result = new HashSet<>();
         if (names != null) {
-            for (String name : names) {
-                result.add(tags.findByName(name).orElseThrow(() -> new NotFoundException("Tag", name)));
+            for (String raw : names) {
+                String name = raw == null ? "" : raw.trim();
+                if (name.isEmpty()) {
+                    continue;
+                }
+                if (name.length() > 50) {
+                    throw new ErrorResponseException(HttpStatus.BAD_REQUEST,
+                            ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "A tag name cannot have more than 50 characters"), null);
+                }
+                // Si no existe se inserta con ON CONFLICT DO NOTHING: otra request puede crearlo a la vez sin dar error
+                Tag tag = tags.findFirstByNameIgnoreCaseOrderByIdAsc(name).orElseGet(() -> {
+                    tags.insertIfAbsent(name);
+                    return tags.findFirstByNameIgnoreCaseOrderByIdAsc(name).orElseThrow();
+                });
+                result.add(tag);
             }
         }
         return result;

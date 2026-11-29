@@ -2,7 +2,7 @@ import { request } from './api.js';
 import { shortDate } from './format.js';
 import { el, esc, icon } from './ui.js';
 
-const STATUS = { PENDING: 'Para usar', USED: 'Usado', EXPIRED: 'Caducado' };
+const STATUS = { PENDING: 'Para usar', USED: 'Usado', EXPIRED: 'Caducado', CANCELLED: 'Devuelto' };
 
 // Tus canjes (GET /redemptions): primero los que están por usar, que abren su QR al tocarlos
 export function openRedemptions({ businessNames, onClose, onOpen }) {
