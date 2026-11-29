@@ -43,7 +43,7 @@ public class RateLimitingInterceptor implements HandlerInterceptor{
         }
 
         RateLimited config = limit;
-        String key = clientKey(request) + ":" + handlerMethod.getMethod().toGenericString();
+        String key = clientIp(request) + ":" + handlerMethod.getMethod().toGenericString();
         Bucket bucket = buckets.get(key, k -> Bucket.builder()
                 .addLimit(Bandwidth.builder()
                         .capacity(config.capacity())
@@ -60,12 +60,6 @@ public class RateLimitingInterceptor implements HandlerInterceptor{
         throw new RateLimitExceededException(waitSeconds);
     }
 
-
-    // Quién es el cliente: el usuario con sesión (así los que comparten IP no comparten cubo, ni se evita el límite
-    // cambiando de IP) o, sin sesión (el login), su IP
-    private String clientKey(HttpServletRequest request) {
-        return request.getUserPrincipal() != null ? "user:" + request.getUserPrincipal().getName() : clientIp(request);
-    }
 
     // La IP del cliente. Detrás de un proxy o un túnel 8como el de la demo con los móviles) todas las peticiones
     //llegan desde el proxy, y la IP de verdad viene en la cabecera X-Forwarded-For
