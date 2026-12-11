@@ -3,15 +3,19 @@
 #   1. Docker (la base de datos) y el backend de Spring Boot, que sirve la API y las dos webs
 #   2. Un túnel de Cloudflare: una dirección https:// pública que llega a este portátil, porque el
 #      navegador del móvil solo deja usar la cámara en páginas HTTPS
-#   3. La web de clientes en este portátil y un QR en pantalla para que el dueño abra la suya en el Android
-#   4. Si el Android está conectado por cable con depuración USB, su pantalla en el portátil (scrcpy)
+#   3. Los QR de la presentación cambiados por los de esta dirección: el de la portada abre la web de clientes
+#      (para el público) y el de la diapositiva de la demo, la de propietarios (para Hugo)
+#   4. La web de clientes en este portátil
+#   5. Si el Android está conectado por cable con depuración USB, su pantalla en el portátil (scrcpy)
 #
-# Uso:   ./arrancar-demo.sh          Ctrl+C para pararlo todo
+# Uso:   ./arrancar-demo.sh [presentación.pptx]          Ctrl+C para pararlo todo
+#        Sin argumento, usa ../demo/TapeaCompostela · Demo técnica (corta).pptx
 # Necesita: Docker, Java 25, cloudflared y qrencode (brew install cloudflared qrencode)
 # Como la base de datos se crea de cero en cada arranque, cada demo empieza con los datos de prueba intactos.
 
 set -u
 cd "$(dirname "$0")"
+PRESENTACION="${1:-../demo/TapeaCompostela · Demo técnica (corta).pptx}"
 LOGS="$(mktemp -d -t tapeacompostela-demo)"
 PORT=8080
 
@@ -80,9 +84,48 @@ echo "Túnel listo en $URL (la dirección puede tardar unos segundos más en fun
 PROPIETARIOS="$URL/propietarios/index.html"
 CLIENTES="http://localhost:$PORT/clientes/index.html"
 
-# ---------- 4. Las webs y el QR ----------
+# ---------- 4. Los QR de la presentación ----------
+# La presentación lleva dos imágenes con nombre fijo, ppt/media/qr-clientes.png y qr-propietarios.png.
+# Un .pptx es un zip: basta con generar los QR nuevos con esos nombres y meterlos en él con zip.
+actualizar_presentacion() {
+  if [ ! -f "$PRESENTACION" ]; then
+    echo "No encuentro la presentación ($PRESENTACION): sus QR no se actualizan."
+    return
+  fi
+  if ! unzip -l "$PRESENTACION" | grep -q "ppt/media/qr-clientes.png"; then
+    echo "La presentación no tiene los QR de la demo (ppt/media/qr-clientes.png): no se toca."
+    return
+  fi
+  local ruta nombre
+  ruta="$(cd "$(dirname "$PRESENTACION")" && pwd)/$(basename "$PRESENTACION")"
+  nombre="$(basename "$PRESENTACION")"
+  # Si PowerPoint la tiene abierta, se guarda y se cierra antes de tocarla (luego se vuelve a abrir)
+  if pgrep -x "Microsoft PowerPoint" >/dev/null; then
+    osascript - "$nombre" >/dev/null 2>&1 <<'APPLESCRIPT'
+on run argv
+  tell application "Microsoft PowerPoint"
+    repeat with p in (every presentation)
+      if name of p is (item 1 of argv) then close p saving yes
+    end repeat
+  end tell
+end run
+APPLESCRIPT
+  fi
+  mkdir -p "$LOGS/pptx/ppt/media"
+  qrencode -s 12 -m 2 -o "$LOGS/pptx/ppt/media/qr-clientes.png" "$URL/clientes/index.html"
+  qrencode -s 12 -m 2 -o "$LOGS/pptx/ppt/media/qr-propietarios.png" "$PROPIETARIOS"
+  if (cd "$LOGS/pptx" && zip -q "$ruta" ppt/media/qr-clientes.png ppt/media/qr-propietarios.png); then
+    echo "QR de la presentación actualizados: $nombre"
+    open "$ruta"
+  else
+    echo "No se han podido cambiar los QR de la presentación."
+  fi
+}
+say "Poniendo los QR nuevos en la presentación…"
+actualizar_presentacion
+
+# ---------- 5. La web de clientes en el portátil ----------
 open "$CLIENTES"
-qrencode -s 12 -m 2 -o "$LOGS/qr-propietarios.png" "$PROPIETARIOS" && open "$LOGS/qr-propietarios.png"
 
 # Pantalla del Android en el portátil, si está conectado por cable
 if command -v scrcpy >/dev/null && command -v adb >/dev/null && adb get-state >/dev/null 2>&1; then
@@ -99,14 +142,17 @@ TapeaCompostela · demo en marcha                        Ctrl+C para pararlo tod
   Portátil · clientes      $CLIENTES
                            adrianql5 / password
 
+  Público · clientes       $URL/clientes/index.html
+                           QR de la portada: crear cuenta, o lucia_sdc / password
+
   Android · propietarios   $PROPIETARIOS
-                           hugoocoto / password
+                           hugoocoto / password · QR de la diapositiva de la demo
                            La pantalla del Android $ANDROID
 
   Swagger                  http://localhost:$PORT/swagger-ui.html
   Logs                     $LOGS
 
-Hugo: escanea este QR con la cámara del Android (también está abierto en grande en Vista Previa)
+Hugo: este es el mismo QR que el de la presentación
 EOF
 qrencode -t ansiutf8 -m 2 "$PROPIETARIOS"
 echo "Mientras esté encendido, cualquiera con la dirección puede usar la API: ciérralo al acabar."

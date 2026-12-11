@@ -28,7 +28,7 @@ Spring Boot sirve también las dos webs:
 - Propietarios: http://localhost:8080/propietarios/index.html (`hugoocoto` / `password`)
 - Documentación de la API (Swagger UI): http://localhost:8080/swagger-ui.html
 
-Para la demo en directo con un móvil, `./arrancar-demo.sh` lo arranca todo: backend, túnel HTTPS de Cloudflare, la web de clientes en el portátil y un QR para abrir la de propietarios en el móvil. Necesita `brew install cloudflared qrencode`. Se para con Ctrl+C.
+Para la demo en directo con móviles, `./arrancar-demo.sh` lo arranca todo: el backend, un túnel HTTPS de Cloudflare y la web de clientes en el portátil. Además, cambia los QR de la presentación (`../demo/…pptx`, u otra que se le pase como argumento) por los de la dirección nueva del túnel: el de la portada abre la web de clientes y el de la diapositiva de la demo, la de propietarios. Necesita `brew install cloudflared qrencode`. Se para con Ctrl+C.
 
 Los datos de prueba (20 locales, 13 usuarios y unos canjes de ejemplo) están en `backend/src/main/resources/sql/` y se cargan cada vez que arranca.
 
