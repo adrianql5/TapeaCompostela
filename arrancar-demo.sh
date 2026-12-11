@@ -5,8 +5,9 @@
 #      navegador del móvil solo deja usar la cámara en páginas HTTPS
 #   3. Los QR de la presentación cambiados por los de esta dirección: el de la portada abre la web de clientes
 #      (para el público) y el de la diapositiva de la demo, la de propietarios (para Hugo)
-#   4. La web de clientes en este portátil
-#   5. Si el Android está conectado por cable con depuración USB, su pantalla en el portátil (scrcpy)
+#   4. Las ventanas de la demo: la web de clientes en la mitad izquierda y, en cuanto el Android se conecte por
+#      cable con la depuración USB activada, su pantalla en la mitad derecha (scrcpy)
+#   5. La presentación delante, lista para empezar. Durante ella, Cmd+Tab pasa a la demo y vuelve
 #
 # Uso:   ./arrancar-demo.sh [presentación.pptx]          Ctrl+C para pararlo todo
 #        Sin argumento, usa ../demo/TapeaCompostela · Demo técnica (corta).pptx
@@ -36,6 +37,7 @@ cleanup() {
   trap - INT TERM EXIT
   say "Parando la demo…"
   for pid in $PIDS; do kill "$pid" 2>/dev/null; done
+  pkill -f "adb wait-for-device" 2>/dev/null
   # bootRun ejecuta la app en un proceso hijo del demonio de Gradle: si sigue escuchando, se para aquí
   sleep 2
   lsof -nP -tiTCP:$PORT -sTCP:LISTEN 2>/dev/null | xargs kill 2>/dev/null
@@ -116,24 +118,60 @@ APPLESCRIPT
   qrencode -s 12 -m 2 -o "$LOGS/pptx/ppt/media/qr-propietarios.png" "$PROPIETARIOS"
   if (cd "$LOGS/pptx" && zip -q "$ruta" ppt/media/qr-clientes.png ppt/media/qr-propietarios.png); then
     echo "QR de la presentación actualizados: $nombre"
-    open "$ruta"
+    PRESENTACION_LISTA="$ruta"
   else
     echo "No se han podido cambiar los QR de la presentación."
   fi
 }
+PRESENTACION_LISTA=""
 say "Poniendo los QR nuevos en la presentación…"
 actualizar_presentacion
 
-# ---------- 5. La web de clientes en el portátil ----------
-open "$CLIENTES"
-
-# Pantalla del Android en el portátil, si está conectado por cable
-if command -v scrcpy >/dev/null && command -v adb >/dev/null && adb get-state >/dev/null 2>&1; then
-  scrcpy --stay-awake --no-audio --window-title "Android de Hugo" > "$LOGS/scrcpy.log" 2>&1 & PIDS="$PIDS $!"
-  ANDROID="se ve en la ventana «Android de Hugo» (scrcpy)"
+# ---------- 5. Las ventanas de la demo: clientes a la izquierda, Android a la derecha ----------
+# Así, en la presentación basta con Cmd+Tab para pasar de PowerPoint a la demo y volver
+read -r _ _ ANCHO ALTO <<< "$(osascript -e 'tell application "Finder" to get bounds of window of desktop' | tr -d ',')"
+MITAD=$((ANCHO / 2))
+ARRIBA=38                                   # debajo de la barra de menús
+say "Colocando las ventanas de la demo…"
+NAVEGADOR_NOMBRE="Safari"
+if [ -d "/Applications/Brave Browser.app" ] || [ -d "/Applications/Google Chrome.app" ]; then
+  NAVEGADOR="Brave Browser"; [ -d "/Applications/Brave Browser.app" ] || NAVEGADOR="Google Chrome"
+  NAVEGADOR_NOMBRE="$NAVEGADOR"
+  # El nombre de la aplicación va escrito en el script (no en argv) para que AppleScript conozca "active tab"
+  osascript - "$CLIENTES" 0 $ARRIBA $MITAD "$ALTO" >/dev/null <<APPLESCRIPT
+on run argv
+  tell application "$NAVEGADOR"
+    activate
+    set w to make new window
+    set URL of active tab of w to item 1 of argv
+    set bounds of w to {(item 2 of argv) as integer, (item 3 of argv) as integer, (item 4 of argv) as integer, (item 5 of argv) as integer}
+  end tell
+end run
+APPLESCRIPT
 else
-  ANDROID="no está conectado por cable: no se proyecta"
+  osascript - "$CLIENTES" 0 $ARRIBA $MITAD "$ALTO" >/dev/null <<'APPLESCRIPT'
+on run argv
+  tell application "Safari"
+    activate
+    make new document with properties {URL:item 1 of argv}
+    set bounds of front window to {(item 2 of argv) as integer, (item 3 of argv) as integer, (item 4 of argv) as integer, (item 5 of argv) as integer}
+  end tell
+end run
+APPLESCRIPT
 fi
+
+# La pantalla del Android, en cuanto se conecte por cable con la depuración USB activada (ahora o más tarde)
+if command -v scrcpy >/dev/null && command -v adb >/dev/null; then
+  (adb wait-for-device >/dev/null 2>&1 && exec scrcpy --stay-awake --no-audio --window-title "Android de Hugo" \
+      --window-x=$MITAD --window-y=$ARRIBA --window-width=$MITAD --window-height=$((ALTO - ARRIBA))) \
+      > "$LOGS/scrcpy.log" 2>&1 & PIDS="$PIDS $!"
+  ANDROID="sale a la derecha en cuanto se conecte por cable (scrcpy)"
+else
+  ANDROID="no se proyecta: falta scrcpy (brew install scrcpy android-platform-tools)"
+fi
+
+# Al final, la presentación delante: lista para empezar
+[ -n "$PRESENTACION_LISTA" ] && open "$PRESENTACION_LISTA"
 
 clear
 cat <<EOF
@@ -151,6 +189,9 @@ TapeaCompostela · demo en marcha                        Ctrl+C para pararlo tod
 
   Swagger                  http://localhost:$PORT/swagger-ui.html
   Logs                     $LOGS
+
+Durante la presentación: Cmd+Tab a $NAVEGADOR_NOMBRE para la demo (clientes a la izquierda, Android a la
+derecha) y Cmd+Tab a PowerPoint para volver a las diapositivas.
 
 Hugo: este es el mismo QR que el de la presentación
 EOF
