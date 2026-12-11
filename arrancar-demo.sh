@@ -7,7 +7,9 @@
 #      (para el público) y el de la diapositiva de la demo, la de propietarios (para Hugo)
 #   4. Las ventanas de la demo: la web de clientes en la mitad izquierda y, en cuanto el Android se conecte por
 #      cable con la depuración USB activada, su pantalla en la mitad derecha (scrcpy)
-#   5. La presentación delante, lista para empezar. Durante ella, Cmd+Tab pasa a la demo y vuelve
+#   5. Los mandos de la Wii como pasadiapositivas (../demo/wii-slide-controller): A avanza, B retrocede.
+#      Se emparejan en Ajustes del Sistema > Bluetooth, antes o durante la demo, y pueden ser varios
+#   6. La presentación delante, lista para empezar. Durante ella, Cmd+Tab pasa a la demo y vuelve
 #
 # Uso:   ./arrancar-demo.sh [presentación.pptx]          Ctrl+C para pararlo todo
 #        Sin argumento, usa ../demo/TapeaCompostela · Demo técnica (corta).pptx
@@ -170,6 +172,19 @@ else
   ANDROID="no se proyecta: falta scrcpy (brew install scrcpy android-platform-tools)"
 fi
 
+# ---------- 6. Los mandos de la Wii ----------
+# El programa lee los mandos que macOS tenga conectados por Bluetooth, ahora o más tarde, y teclea las flechas
+# en la ventana que esté delante (la presentación). Se compila la primera vez; make no hace nada si ya está
+WII_DIR="../demo/wii-slide-controller"
+say "Arrancando los mandos de la Wii…"
+if [ -f "$WII_DIR/Makefile" ] && make -C "$WII_DIR" > "$LOGS/wii.log" 2>&1; then
+  "$WII_DIR/wii-slide-controller" >> "$LOGS/wii.log" 2>&1 & PIDS="$PIDS $!"
+  WII="en marcha: empareja cada mando en Ajustes del Sistema > Bluetooth (botón rojo sync)"
+else
+  WII="no arrancan: no se ha podido compilar $WII_DIR (mira $LOGS/wii.log)"
+fi
+echo "Mandos de la Wii $WII"
+
 # Al final, la presentación delante: lista para empezar
 [ -n "$PRESENTACION_LISTA" ] && open "$PRESENTACION_LISTA"
 
@@ -186,6 +201,9 @@ TapeaCompostela · demo en marcha                        Ctrl+C para pararlo tod
   Android · propietarios   $PROPIETARIOS
                            QR de la diapositiva de la demo (Hugo entra con su cuenta)
                            La pantalla del Android $ANDROID
+
+  Mandos de la Wii         $WII
+                           A pasa a la siguiente diapositiva, B a la anterior. Conectados: tail -f $LOGS/wii.log
 
   Swagger                  http://localhost:$PORT/swagger-ui.html
   Logs                     $LOGS
