@@ -181,10 +181,10 @@ TapeaCompostela · demo en marcha                        Ctrl+C para pararlo tod
                            adrianql5 / password
 
   Público · clientes       $URL/clientes/index.html
-                           QR de la portada: crear cuenta, o lucia_sdc / password
+                           QR de la portada y de la diapositiva de la demo: cada uno se crea su cuenta
 
   Android · propietarios   $PROPIETARIOS
-                           hugoocoto / password · QR de la diapositiva de la demo
+                           QR de la diapositiva de la demo (Hugo entra con su cuenta)
                            La pantalla del Android $ANDROID
 
   Swagger                  http://localhost:$PORT/swagger-ui.html
